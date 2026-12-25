@@ -1,5 +1,5 @@
 // Lighting atmosphere for the alley: studio environment, oiled-lane mirror, neon bloom and pin-impact sparks.
-import { useEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as T from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -134,7 +134,7 @@ export function oilLane(material: T.MeshPhysicalMaterial) {
 }
 
 /** Renders the mirrored scene for the lane, then the frame with a selective neon bloom. */
-export function Studio() {
+export function Studio({ moving }: { moving: boolean }) {
   const gl = useThree(state => state.gl);
   const scene = useThree(state => state.scene);
   const camera = useThree(state => state.camera) as T.PerspectiveCamera;
@@ -173,6 +173,17 @@ export function Studio() {
     rig.mirror.setSize(Math.max(4, Math.round(size.width * scale)), Math.max(4, Math.round(size.height * scale)));
   }, [rig, size, dpr]);
 
+  // Ball, rack and lights are stationary between rolls. A Lane commit
+  // (aim, rack, model attachment, replay, etc.) invalidates both maps.
+  // Allow an extra frame for the tracking light to follow the ball.
+  const dirty = useRef(2);
+  useLayoutEffect(() => { dirty.current = 2; });
+  useEffect(() => {
+    const refresh = () => { dirty.current = 2; };
+    gl.domElement.addEventListener("webglcontextrestored", refresh);
+    return () => gl.domElement.removeEventListener("webglcontextrestored", refresh);
+  }, [gl]);
+
   const scratch = useMemo(() => ({
     plane: new T.Plane(), clip: new T.Vector4(), q: new T.Vector4(), forward: new T.Vector3(),
     normal: new T.Vector3(0, 1, 0), origin: new T.Vector3(0, 0.012, 0), hidden: [] as T.Object3D[],
@@ -205,18 +216,28 @@ export function Studio() {
     scene.traverse(o => { if (o.userData.noMirror && o.visible) scratch.hidden.push(o); });
     scratch.hidden.forEach(o => { o.visible = false; });
     const shadows = gl.shadowMap.autoUpdate;
-    gl.shadowMap.autoUpdate = false;
-    laneMirror.strength.value = 0;
-    laneMirror.map.value = null;
-    gl.setRenderTarget(mirror);
-    gl.clear();
-    gl.render(scene, virtual);
-    gl.setRenderTarget(null);
-    gl.shadowMap.autoUpdate = shadows;
-    scratch.hidden.forEach(o => { o.visible = true; });
-    laneMirror.map.value = mirror.texture;
-    laneMirror.strength.value = 1;
-    rig.composer.render();
+    const target = gl.getRenderTarget();
+    try {
+      gl.shadowMap.autoUpdate = false;
+      laneMirror.strength.value = 0;
+      laneMirror.map.value = null;
+      gl.setRenderTarget(mirror);
+      if (!gl.autoClear) gl.clear();
+      gl.render(scene, virtual);
+    } finally {
+      gl.setRenderTarget(target);
+      gl.shadowMap.autoUpdate = shadows;
+      scratch.hidden.forEach(o => { o.visible = true; });
+      laneMirror.map.value = mirror.texture;
+      laneMirror.strength.value = 1;
+    }
+    try {
+      if (!moving && dirty.current === 0) gl.shadowMap.autoUpdate = false;
+      rig.composer.render();
+      if (dirty.current > 0) dirty.current--;
+    } finally {
+      gl.shadowMap.autoUpdate = shadows;
+    }
   }, 1);
   return null;
 }

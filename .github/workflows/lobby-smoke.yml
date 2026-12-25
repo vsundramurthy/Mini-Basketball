@@ -9,6 +9,22 @@ permissions:
   contents: read
 
 jobs:
+  game-performance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci --prefix client --ignore-scripts --no-audit --no-fund
+      - run: node client/node_modules/typescript/bin/tsc --noEmit -p client
+      - run: node --test tools/game-loading.test.mjs tools/game-performance.test.mjs tools/loading-gate.test.mjs tools/medium-quality.test.mjs tools/bowling.test.mjs
+
   watchdog:
     runs-on: ubuntu-24.04
     steps:

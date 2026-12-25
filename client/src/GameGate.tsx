@@ -2,6 +2,7 @@
 // Setup panels can run while the stage loads in the background.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { stagePacks } from "./packRequests";
 import { beginRun, finishRun, frame, observeLoad, type Run } from "./gamePerformance";
 import { GAME_ASSETS, type GateGame } from "./gameAssets";
 import { GameGateContext, type GateHandle } from "./gameGateContext";
@@ -64,6 +65,14 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
     return () => monitor.current?.close();
   }, []);
 
+  // Only full-quality assets match the unmodified IDs. Smaller variants and
+  // deferred models stay under the regular loader's selection rules.
+  useLayoutEffect(() => {
+    if (Platform.OS === "web" && quality === "high" && !assets.current.ready) {
+      return stagePacks(GAME_ASSETS[game].models);
+    }
+  }, [game, quality]);
+
   const handle = useMemo<GateHandle>(() => ({
     frame() {
       const sample = run.current;
@@ -91,8 +100,9 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
     dismiss: () => setDismissed(true),
   }), [game]);
 
-  // Re-runs if the graphics mode changes mid-load: High waits for every essential model, Low skips some.
-  useEffect(() => {
+  // Start the parser and extra texture imports in the same commit as the
+  // worker requests. All heavy loading stays behind the asynchronous imports.
+  useLayoutEffect(() => {
     if (assets.current.ready) return;
     let live = true;
     setFailed(false);
@@ -194,11 +204,14 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   const percent = progress.total ? Math.round((progress.done / progress.total) * 90) + (assetsReady ? 5 : 0) : assetsReady ? 95 : 4;
   const trouble = failed || slow;
 
+  // Progress ticks update the overlay without rebuilding the stage. Parent
+  // props, gameplay state, context changes and the ready transition still flow.
+  const stage = useMemo(() => children(loading), [children, loading]);
   return (
     <GameGateContext.Provider value={handle}>
       {/* Hidden, not unmounted: the stage has to mount and draw behind the loading screen. */}
       <View style={loading ? HIDDEN : null} pointerEvents={loading ? "none" : "auto"}>
-        {children(loading)}
+        {stage}
       </View>
       <Modal visible={covering} transparent animationType="none" onRequestClose={() => {}}>
         <View nativeID="game-loading" style={styles.screen} accessibilityLabel={"Loading " + title}>

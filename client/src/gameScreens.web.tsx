@@ -28,15 +28,25 @@ function game<P extends object>(load: () => Promise<ComponentType<P>>) {
   };
 }
 
+// A tile preview and a click can race. Share their import and retry on
+// failure. Keep the same component identity for every subsequent visit.
+function once<P>(load: () => Promise<P>) {
+  let pending: Promise<P> | undefined;
+  return () => pending ??= load().catch(error => {
+    pending = undefined;
+    throw error;
+  });
+}
+
 const loaders = {
-  basketball: () => import("./Court").then(module => module.Court),
-  bullseye: () => import("./Bullseye").then(module => module.Bullseye),
-  galaxy: () => import("./GalaxyBlitz").then(module => module.GalaxyBlitz),
-  turbo: () => import("./TurboRush").then(module => module.TurboRush),
-  cricket: () => import("./cricket/CricketSmash").then(module => module.CricketSmash),
-  penalty: () => import("./penalty/PenaltyKings").then(module => module.PenaltyKings),
-  hyperpuck: () => import("./hyperpuck/HyperPuck").then(module => module.HyperPuck),
-  bowling: () => import("./bowling/StrikeZone").then(module => module.StrikeZone),
+  basketball: once(() => import("./Court").then(module => module.Court)),
+  bullseye: once(() => import("./Bullseye").then(module => module.Bullseye)),
+  galaxy: once(() => import("./GalaxyBlitz").then(module => module.GalaxyBlitz)),
+  turbo: once(() => import("./TurboRush").then(module => module.TurboRush)),
+  cricket: once(() => import("./cricket/CricketSmash").then(module => module.CricketSmash)),
+  penalty: once(() => import("./penalty/PenaltyKings").then(module => module.PenaltyKings)),
+  hyperpuck: once(() => import("./hyperpuck/HyperPuck").then(module => module.HyperPuck)),
+  bowling: once(() => import("./bowling/StrikeZone").then(module => module.StrikeZone)),
 };
 
 export function warmGameCode(key: PreloadGame) {

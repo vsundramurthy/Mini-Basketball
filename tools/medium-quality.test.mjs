@@ -45,7 +45,7 @@ test("post-processing and mirrors run in High only", () => {
     ["src/BullseyeStage.web.tsx", "{high ? <BullseyeBloom /> : null}"],
     ["src/TurboStage.web.tsx", "{high ? <TurboEffects /> : null}"],
     ["src/hyperpuck/Stage.web.tsx", "{high ? <Bloom /> : null}"],
-    ["src/bowling/Lane.tsx", 'Platform.OS==="web" && high && <Studio/>'],
+    ["src/bowling/Lane.tsx", 'Platform.OS==="web" && high && <Studio moving={!!roll}/>'],
     ["src/GalaxyWorld.tsx", "if (!high) return;"],
   ]) assert.ok(read(file).includes(gate), file);
 });

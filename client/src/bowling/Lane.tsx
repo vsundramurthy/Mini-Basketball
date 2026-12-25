@@ -1,3 +1,4 @@
+import { neighborPins, neighborLanes } from "./neighborPins";
 import { blend, viewFor, type Angle, type View } from "./camera";
 import { Marquee } from "./Marquee";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
@@ -80,7 +81,8 @@ function KeyLight({follow}:{follow:{current:T.Group|null}}) {
 }
 
 const Room = memo(function Room({alley,pin}:{alley:T.Group|null;pin:T.Group|null}){
-  const lanes=[-2,-1,1,2];
+  const batches=useMemo(()=>pin && alley && Platform.OS==="web" ? neighborPins(pin) : null,[pin,alley]);
+  useEffect(()=>()=>batches?.dispose(),[batches]);
   const {low}=useGraphicsQuality();
   const [deckTarget]=useState(()=>{const o=new T.Object3D();o.position.set(0,0,1);o.updateMatrixWorld();return o;});
   // Data Saver: a plain procedural alley instead of the sculpted model, lights and neighbour pins.
@@ -102,7 +104,7 @@ const Room = memo(function Room({alley,pin}:{alley:T.Group|null;pin:T.Group|null
     <pointLight position={[-15.4,3.4,30]} color="#3f9bff" intensity={70} distance={34}/>
     <pointLight position={[15.4,3.4,30]} color="#a44dff" intensity={80} distance={34}/>
     {alley && <primitive object={alley}/>}
-    {lanes.map(n=><group key={n} position-x={n*6.25}>
+    {batches ? <primitive object={batches.group}/> : neighborLanes.map(n=><group key={n} position-x={n*6.25}>
       {deck.map((p,i)=><group key={i} position={[p.x,0,p.z]}><Pin model={pin}/></group>)}
     </group>)}
   </>;
@@ -238,7 +240,7 @@ export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:ScenePro
     <Room alley={alley} pin={pin}/>
     <KeyLight follow={ball}/>
     <Impact roll={roll} time={()=>clock.current.time}/>
-    {Platform.OS==="web" && high && <Studio/>}
+    {Platform.OS==="web" && high && <Studio moving={!!roll}/>}
     <Marquee roll={roll} replay={replay} time={()=>clock.current.time}/>
     {deck.map((p,i)=><group key={i} ref={obj=>{pins.current[i]=obj;}} position={[p.x,0,p.z]}>
       <group><Pin model={pin}/></group><Shadow radius={.27} texture={blob}/>

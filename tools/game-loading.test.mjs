@@ -184,18 +184,99 @@ test("worker failure and missing packs fall back to the original model", async (
       this.onmessage({ data: { id, failed: true } });
     }
   }
-  const { loadPackedModel } = load("packedModels.ts", {
-    three: {},
-    "three/examples/jsm/loaders/GLTFLoader.js": {},
-  }, {
+  const requests = load("packRequests.ts", {}, {
     Worker, URL, performance, setTimeout, clearTimeout,
     window: {
       location: { href: "http://localhost/" },
       __arenaModels: { worker: "/worker.mjs", models: { "/full.glb": "/full.bin" } },
     },
   });
+  const { loadPackedModel } = load("packedModels.ts", {
+    three: {},
+    "three/examples/jsm/loaders/GLTFLoader.js": {},
+    "./packRequests.ts": requests,
+  });
   assert.equal(await loadPackedModel("/low.glb"), undefined);
   assert.equal(attempts, 0);
   assert.equal(await loadPackedModel("/full.glb"), undefined);
   assert.equal(attempts, 1);
+});
+
+test("all eight game selections hand off each essential pack once, never deferred packs", async () => {
+  const { GAME_ASSETS } = load("gameAssets.ts", {});
+  for (const game of Object.values(GAME_ASSETS)) {
+    const paths = Array.from(game.models, id => "/" + id.default.split("/").pop());
+    const posted = [];
+    class Worker {
+      postMessage({ id, url }) {
+        posted.push(url);
+        this.onmessage({ data: { id, url } });
+      }
+    }
+    const { stagePacks, takePack } = load("packRequests.ts", {}, {
+      Worker, URL, performance, setTimeout, clearTimeout,
+      window: { location: { href: "https://example.org/" }, __arenaModels: {
+        worker: "/worker.mjs", models: Object.fromEntries(paths.map(path => [path, path + ".bin"])),
+      } },
+    });
+    const cancel = stagePacks([...paths, paths[0], 42, "/unknown.glb"]);
+    assert.deepEqual(posted, paths.map(path => path + ".bin"));
+    for (const path of paths) assert.equal((await takePack(path).result).url, path + ".bin");
+    cancel();
+    stagePacks(paths)();
+    assert.equal(posted.length, paths.length);
+  }
+});
+
+test("neighbor racks preserve every transform and share the original geometry", () => {
+  const T = createRequire(new URL("../client/package.json", import.meta.url))("three");
+  const game = load("bowling/game.ts", {});
+  const { neighborPins } = load("bowling/neighborPins.ts", {three: T, "./game": game});
+  const pin = new T.Group();
+  const mesh = new T.Mesh(new T.BoxGeometry(), new T.MeshPhysicalMaterial());
+  mesh.position.y = 0.25;
+  mesh.rotation.x = 0.4;
+  pin.add(mesh);
+  const result = neighborPins(pin);
+  assert.equal(result.group.children.length, 4);
+  result.group.children.forEach((batch, lane) => {
+    assert.equal(batch.position.x, [-2,-1,1,2][lane] * 6.25);
+    assert.equal(batch.geometry, mesh.geometry);
+    assert.equal(batch.count, 10);
+    assert(batch.receiveShadow && batch.castShadow);
+    game.deck.forEach(({x,z}, i) => {
+      const actual = new T.Matrix4();
+      batch.getMatrixAt(i, actual);
+      const expected = new T.Matrix4().makeTranslation(x, 0, z).multiply(mesh.matrixWorld);
+      actual.elements.forEach((n, j) => assert(Math.abs(n - expected.elements[j]) < 1e-6));
+    });
+  });
+  result.dispose();
+  mesh.material.transparent = true;
+  assert.equal(neighborPins(pin), null);
+});
+
+test("abandoned worker requests cannot replace a retry or retain a stale model", async () => {
+  const pending = [];
+  class Worker {
+    postMessage({ id }) {
+      pending.push(() => this.onmessage({ data: { id } }));
+    }
+  }
+  const { stagePacks, takePack } = load("packRequests.ts", {}, {
+    Worker, URL, performance, setTimeout, clearTimeout,
+    window: { location: { href: "https://example.org/" }, __arenaModels: {
+      worker: "/worker.mjs", models: { "/pin.glb": "/pin.bin" },
+    } },
+  });
+  const cancel = stagePacks(["/pin.glb"]);
+  cancel();
+  const retry = stagePacks(["/pin.glb"]);
+  cancel();
+  const job = takePack("/pin.glb");
+  assert.equal(pending.length, 2);
+  pending[1]();
+  pending[0]();
+  assert.equal((await job.result).id, 2);
+  retry();
 });
