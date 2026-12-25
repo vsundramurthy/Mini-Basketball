@@ -1,5 +1,6 @@
 import gzip
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.static_assets import ArenaStaticFiles
@@ -12,7 +13,10 @@ def test_precompressed_variant(tmp_path):
     path.write_bytes(payload)
     encoded = gzip.compress(payload)
     path.with_suffix(".mjs.gz").write_bytes(encoded)
-    with TestClient(ArenaStaticFiles(directory=tmp_path)) as client:
+    # StaticFiles handles HTTP only. Let the parent app handle ASGI lifespan.
+    app = FastAPI()
+    app.mount("/", ArenaStaticFiles(directory=tmp_path))
+    with TestClient(app) as client:
         result = client.get("/assets/worker.mjs", headers={"Accept-Encoding": "gzip"})
         assert result.content == payload
         assert result.headers["content-encoding"] == "gzip"
